@@ -53,12 +53,28 @@ function formatDisplayDate(value: string): string {
   return `${day}/${month}/${date.getFullYear()}`;
 }
 
-/** Date picker that always displays dd/MM/yyyy and does not expose browser locale formatting. */
+function parseDisplayDate(value: string): Date | undefined {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return undefined;
+
+  return parseIsoDate(`${match[3]}-${match[2]}-${match[1]}`);
+}
+
+/** Format phone-keypad digits as dd/MM/yyyy while the user is typing. */
+function formatDraftValue(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+/** Date picker with a mobile-friendly dd/MM/yyyy text field and calendar popup. */
 export function DateInput({ value, onChange, className, min, max }: DateInputProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [popupPosition, setPopupPosition] = useState<PopupPosition | null>(null);
+  const [draftValue, setDraftValue] = useState(() => formatDisplayDate(value));
 
   const selectedDate = useMemo(() => parseIsoDate(value), [value]);
   const minDate = useMemo(() => parseIsoDate(min), [min]);
@@ -67,6 +83,30 @@ export function DateInput({ value, onChange, className, min, max }: DateInputPro
   const displayValue = value
     ? formatDisplayDate(value)
     : '';
+
+  useEffect(() => {
+    // Keep the editable draft aligned when a parent loads or replaces the value.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraftValue(displayValue);
+  }, [displayValue]);
+
+  const isDateInRange = (date: Date) =>
+    (!minDate || date >= minDate) && (!maxDate || date <= maxDate);
+
+  const commitDraft = () => {
+    if (!draftValue) {
+      onChange('');
+      return;
+    }
+
+    const date = parseDisplayDate(draftValue);
+    if (!date || !isDateInRange(date)) {
+      setDraftValue(displayValue);
+      return;
+    }
+
+    onChange(toIsoDate(date));
+  };
 
   const updatePopupPosition = () => {
     const trigger = wrapperRef.current?.getBoundingClientRect();
@@ -98,10 +138,7 @@ export function DateInput({ value, onChange, className, min, max }: DateInputPro
   };
 
   useLayoutEffect(() => {
-    if (!open) {
-      setPopupPosition(null);
-      return;
-    }
+    if (!open) return;
 
     updatePopupPosition();
   }, [open, value]);
@@ -143,21 +180,42 @@ export function DateInput({ value, onChange, className, min, max }: DateInputPro
         'relative w-full',
       )}
     >
-      <button
-        type="button"
+      <div
         className={cn(
-          'relative flex h-10 w-full cursor-pointer items-center rounded-xl border border-border bg-surface pl-9 pr-3 text-left text-sm font-medium transition-all focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/10',
+          'relative flex h-10 w-full items-center rounded-xl border border-border bg-surface pl-9 pr-3 text-left text-sm font-medium transition-all focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-500/10',
           className,
         )}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
       >
         <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary-400" />
-        <span className={cn('flex-1 select-none', displayValue ? '!text-secondary-950' : 'text-secondary-400')}>
-          {displayValue || 'dd/MM/yyyy'}
-        </span>
-      </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={draftValue}
+          placeholder="dd/MM/yyyy"
+          aria-label="Ngày"
+          className="h-full w-full bg-transparent text-sm font-medium text-secondary-950 outline-none placeholder:text-secondary-400"
+          onChange={(event) => setDraftValue(formatDraftValue(event.target.value))}
+          onBlur={commitDraft}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              commitDraft();
+              setOpen(true);
+            }
+            if (event.key === 'Escape') setOpen(false);
+          }}
+          onClick={() => setOpen(true)}
+        />
+        <button
+          type="button"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-secondary-400 hover:text-secondary-600"
+          aria-label="Mở lịch"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <CalendarDays className="h-4 w-4" />
+        </button>
+      </div>
 
       {open && popupPosition ? createPortal(
         <div
@@ -172,6 +230,9 @@ export function DateInput({ value, onChange, className, min, max }: DateInputPro
             mode="single"
             selected={selectedDate}
             defaultMonth={selectedDate ?? minDate ?? new Date()}
+            captionLayout="dropdown"
+            startMonth={minDate ?? new Date(new Date().getFullYear() - 100, 0, 1)}
+            endMonth={maxDate ?? new Date(new Date().getFullYear() + 10, 11, 31)}
             locale={vi}
             weekStartsOn={1}
             disabled={[
