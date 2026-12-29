@@ -60,7 +60,15 @@ function parseDisplayDate(value: string): Date | undefined {
   return parseIsoDate(`${match[3]}-${match[2]}-${match[1]}`);
 }
 
-/** Date picker that always displays dd/MM/yyyy and does not expose browser locale formatting. */
+/** Format phone-keypad digits as dd/MM/yyyy while the user is typing. */
+function formatDraftValue(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+/** Date picker with a mobile-friendly dd/MM/yyyy text field and calendar popup. */
 export function DateInput({ value, onChange, className, min, max }: DateInputProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -186,7 +194,7 @@ export function DateInput({ value, onChange, className, min, max }: DateInputPro
           placeholder="dd/MM/yyyy"
           aria-label="Ngày"
           className="h-full w-full bg-transparent text-sm font-medium text-secondary-950 outline-none placeholder:text-secondary-400"
-          onChange={(event) => setDraftValue(event.target.value)}
+          onChange={(event) => setDraftValue(formatDraftValue(event.target.value))}
           onBlur={commitDraft}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
